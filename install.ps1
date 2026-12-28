@@ -77,7 +77,10 @@ if ($Wake) { & $Python $Assistant "--set-wake=$Wake"; Check 'choose another wake
 $Pythonw = Join-Path $Engine '.venv\Scripts\pythonw.exe'
 $link = (New-Object -ComObject WScript.Shell).CreateShortcut($Shortcut)
 $link.TargetPath = $Pythonw; $link.Arguments = "`"$Engine\tray.pyw`""; $link.WorkingDirectory = $Engine; $link.Save()
-if ($new) { New-ItemProperty -Force $RunKey -Name 'Hey Claude' -Value "`"$Pythonw`" `"$Engine\tray.pyw`"" | Out-Null }   # once, so switching it off sticks
+if ($new) {      # once, so switching it off sticks
+  if (-not (Test-Path $RunKey)) { New-Item -Force $RunKey | Out-Null }      # missing until something first starts at login
+  New-ItemProperty -Force $RunKey -Name 'Hey Claude' -Value "`"$Pythonw`" `"$Engine\tray.pyw`"" | Out-Null
+}
 if (-not $NoOpen) { Start-Process $Pythonw "`"$Engine\tray.pyw`"" -WorkingDirectory $Engine }
 
 Step 'Done'

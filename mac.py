@@ -90,6 +90,10 @@ def warn_about_alerts(name):
                   "  Fix: System Settings > Sound > Play sound effects through: choose your Mac's speakers")
 
 
+def wait_for_app_to_close():
+    os.read(0, 1)               # the menu bar app never writes, so this returns only when it is gone
+
+
 def find_claude():
     return shutil.which("claude")
 

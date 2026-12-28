@@ -1,5 +1,5 @@
 """What assistant.py needs from Windows: speech, sound outputs, Spotify. mac.py offers the same functions."""
-import msvcrt, os, re, shutil, subprocess, sys, tempfile, wave, winsound
+import ctypes, msvcrt, os, shutil, subprocess, sys, tempfile, time, wave, winsound
 from pathlib import Path
 
 import numpy as np
@@ -144,6 +144,13 @@ def soundctl(*args):
 
 def warn_about_alerts(name):
     pass
+
+
+def wait_for_app_to_close():
+    """Looks at the pipe from the tray app instead of reading it: while a read waits, Windows can't load libraries."""
+    pipe = ctypes.c_void_p(msvcrt.get_osfhandle(0))
+    while ctypes.windll.kernel32.PeekNamedPipe(pipe, None, 0, None, None, None):
+        time.sleep(0.3)
 
 
 def find_claude():

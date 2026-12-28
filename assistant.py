@@ -589,7 +589,7 @@ def only_copy():
 
 
 def stop_with_the_app():
-    os.read(0, 1)                   # returns only when the menu bar app is gone
+    system.wait_for_app_to_close()
     if sys.platform == "win32":     # there, SIGTERM would end it on the spot, without giving the music back
         _thread.interrupt_main()
     else:

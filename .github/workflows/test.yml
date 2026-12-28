@@ -44,7 +44,7 @@ jobs:
         run: |
           .\install.ps1
           $engine = "$env:LOCALAPPDATA\Hey Claude"
-          foreach ($i in 1..60) { Start-Sleep 1; if ((Get-Content "$engine\Hey Claude.log" -ErrorAction SilentlyContinue).Count -gt 1) { break } }
+          foreach ($i in 1..60) { Start-Sleep 1; if ((Get-Content "$engine\Hey Claude.log" -ErrorAction SilentlyContinue).Count -gt 1) { $answered = $true; break } }
           "after $i seconds"
           $running = Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*Hey Claude*tray.pyw*" -and $_.Name -like 'python*' }
           "tray app running: $([bool]$running)"
@@ -52,6 +52,7 @@ jobs:
           "== settings kept"; Get-Content "$engine\settings.json"
           "starts at login: $((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').'Hey Claude')"
           .\install.ps1 -Uninstall
+          if (-not $answered) { 'the assistant got stuck'; exit 1 }
           if (-not $running) { 'the tray app did not stay open'; exit 1 }
           if (Test-Path $engine) { 'left behind'; exit 1 }
   mac:
