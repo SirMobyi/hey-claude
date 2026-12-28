@@ -132,7 +132,7 @@ def spotify(action, value=None):
             session.try_change_playback_position_async(0).get()
         {"play": session.try_play_async, "pause": session.try_pause_async, "next": session.try_skip_next_async,
          "previous": session.try_skip_previous_async}[action]().get()
-    except OSError as e:
+    except (OSError, comtypes.COMError) as e:
         print("  Spotify controls:", e)
     return ""
 

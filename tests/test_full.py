@@ -39,7 +39,7 @@ class Mic:
                     log("YOU SAY:", text); self.send(a); log("(finished speaking)"); self.send(np.zeros(int(1.6 * A.RATE)))
             self.send(np.zeros(A.FRAME))
         os.kill(os.getpid(), signal.SIGINT)
-sys.modules["sounddevice"] = types.SimpleNamespace(InputStream=Mic)
+sys.modules["sounddevice"] = types.SimpleNamespace(InputStream=Mic, PortAudioError=OSError)
 try: A.main()
 except KeyboardInterrupt: pass
 print("usage log:"); print(A.USAGE_LOG.read_text() if A.USAGE_LOG.exists() else "no questions sent to Claude"); print("Mac output at end:", A.soundctl("output")[:7], "| spotify at end:", A.spotify("state"))

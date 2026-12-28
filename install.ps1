@@ -8,7 +8,6 @@
 param([string]$Wake, [string]$City, [switch]$NoOpen, [switch]$Uninstall)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'      # the progress bar makes downloads many times slower
-Set-Location $PSScriptRoot
 
 $Engine = Join-Path $env:LOCALAPPDATA 'Hey Claude'
 $Python = Join-Path $Engine '.venv\Scripts\python.exe'
@@ -59,7 +58,7 @@ Stop-HeyClaude
 $new = -not (Test-Path $Python)
 New-Item -ItemType Directory -Force (Join-Path $Engine 'models') | Out-Null
 if ($new) { uv venv -q --python 3.12 (Join-Path $Engine '.venv'); Check "Python 3.12 couldn't be installed." }
-uv pip install -q --python $Python -r requirements-windows.txt; Check "the speech tools couldn't be installed."
+uv pip install -q --python $Python -r "$PSScriptRoot\requirements-windows.txt"; Check "the speech tools couldn't be installed."
 $Shared = Join-Path $Engine '.venv\Lib\site-packages\openwakeword\resources\models'
 New-Item -ItemType Directory -Force $Shared | Out-Null
 Get-Verified 'https://huggingface.co/gdiamos/hey-claude/resolve/0dea8e4d7c7814a8f6d6168e41bff70f7d8858e6/hey_claude.onnx' "$Engine\models\hey_claude.onnx" 'FE44A8D9C90F55B15B833ED63B97C6BE1567D7A77129DD4E0E5FA3F73B23A8B4'
@@ -67,13 +66,13 @@ $Files = 'https://github.com/dscripka/openWakeWord/releases/download/v0.5.1'
 Get-Verified "$Files/melspectrogram.onnx" "$Shared\melspectrogram.onnx" 'BA2B0E0F8B7B875369A2C89CB13360FF53BAC436F2895CCED9F479FA65EB176F'
 Get-Verified "$Files/embedding_model.onnx" "$Shared\embedding_model.onnx" '70D164290C1D095D1D4EE149BC5E00543250A7316B59F31D056CFF7BD3075C1F'
 Get-Verified "$Files/silero_vad.onnx" "$Shared\silero_vad.onnx" 'A35EBF52FD3CE5F1469B2A36158DBA761BC47B973EA3382B3186CA15B1F5AF28'
-Copy-Item -Force assistant.py, windows.py, app\tray.pyw $Engine
+Copy-Item -Force "$PSScriptRoot\assistant.py", "$PSScriptRoot\windows.py", "$PSScriptRoot\app\tray.pyw" $Engine
+$Assistant = Join-Path $Engine 'assistant.py'
 
-Set-Location $Engine
 Write-Host '    speech recognition, the largest part'
-& $Python assistant.py --download; Check "the speech recognition model couldn't be downloaded. Run this again to carry on."
-if ($City) { & $Python assistant.py --set city $City; Check "the city couldn't be saved." }
-if ($Wake) { & $Python assistant.py "--set-wake=$Wake"; Check 'choose another wake phrase and run this again.' }
+& $Python $Assistant --download; Check "the speech recognition model couldn't be downloaded. Run this again to carry on."
+if ($City) { & $Python $Assistant --set city $City; Check "the city couldn't be saved." }
+if ($Wake) { & $Python $Assistant "--set-wake=$Wake"; Check 'choose another wake phrase and run this again.' }
 
 $Pythonw = Join-Path $Engine '.venv\Scripts\pythonw.exe'
 $link = (New-Object -ComObject WScript.Shell).CreateShortcut($Shortcut)
@@ -84,6 +83,6 @@ if (-not $NoOpen) { Start-Process $Pythonw "`"$Engine\tray.pyw`"" -WorkingDirect
 Step 'Done'
 if (-not $NoOpen) { Write-Host 'Look for the sound wave icon near the clock. It may be behind the ^ arrow.' }
 if (-not $signedIn) { Write-Host "Claude Code isn't signed in yet. Run: claude   then sign in." }
-& $Python -c "import windows; raise SystemExit(windows.speaker('Echo') is None)"
+& $Python -c "import sys; sys.path.insert(0, sys.argv[1]); import windows; sys.exit(windows.speaker('Echo') is None)" $Engine
 if ($LASTEXITCODE -ne 0) { Write-Host 'No Echo is connected. Say "Alexa, pair", then add it in Settings > Bluetooth & devices.' }
 exit 0

@@ -533,6 +533,8 @@ def main():
                 elif ears.expecting and not ears.frames and time.time() > deadline:
                     chime("nothing heard")
                     done()
+    except sd.PortAudioError as e:
+        sys.exit(f"! The microphone couldn't be opened. Check that one is connected and allowed. ({e})")
     except KeyboardInterrupt:       # stopped halfway through an answer: give the music back
         if music.was_playing:
             music.resume()
