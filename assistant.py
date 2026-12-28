@@ -314,11 +314,15 @@ class Music:
     def switched(self):
         return self.OUTPUT_FILE.exists()
 
+    def can_move(self):
+        """False if the speaker is away, or if macOS already sends the Mac's sound there, as it does when one connects."""
+        return bool(SETTINGS["music_on_speaker"] and not self.switched() and echo_id() and soundctl("on", ECHO_NAME) == "0")
+
     def to_speaker(self):
-        if self.switched() or not SETTINGS["music_on_speaker"] or not echo_id():
+        if not self.can_move():
             return
         before = soundctl("output")
-        subprocess.run([str(HERE / "soundctl"), "output", ECHO_NAME], capture_output=True) if before else None
+        soundctl("output", ECHO_NAME)
         now = soundctl("output")
         if before and now != before:
             self.OUTPUT_FILE.write_text(f"{before}\n{now}")
@@ -364,9 +368,9 @@ class Music:
             return
         self.quiet = 0
         here = soundctl("playing", "com.spotify.client") == "1"
-        if here and not self.switched():        # it was on the speaker, and came back on the Mac
+        if here and self.can_move():            # it was on the speaker, and came back on the Mac
             spotify("pause"); self.to_speaker(); spotify("play")
-            self.check_at = time.time() + 10
+            self.check_at = time.time() + 10 if self.switched() else 0      # one try: never pause again and again
         elif not here and self.switched():      # the speaker is playing it by itself after all
             self.give_back(); self.check_at = 0
 

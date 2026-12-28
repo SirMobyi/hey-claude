@@ -2,6 +2,7 @@
 //   soundctl playing BUNDLE_ID   prints 1 if that app is making sound on this Mac, else 0
 //   soundctl output              prints the ID of the Mac's current sound output
 //   soundctl output NAME_OR_ID   switches the Mac's sound output (an ID, or the start of a name), but not its alerts
+//   soundctl on NAME             prints 1 if the Mac's sound already goes to the output whose name starts with NAME
 //   soundctl alerts              prints the ID of the output that alert sounds use
 import CoreAudio
 import Foundation
@@ -39,6 +40,8 @@ case ("playing", 2):
     print(on ? 1 : 0)
 case ("output", 1):
     print(text(number(system, kAudioHardwarePropertyDefaultOutputDevice), kAudioDevicePropertyDeviceUID))
+case ("on", 2):
+    print(text(number(system, kAudioHardwarePropertyDefaultOutputDevice), kAudioObjectPropertyName).hasPrefix(args.last!) ? 1 : 0)
 case ("alerts", 1):
     print(text(number(system, kAudioHardwarePropertyDefaultSystemOutputDevice), kAudioDevicePropertyDeviceUID))
 case ("output", 2):
@@ -56,5 +59,5 @@ case ("output", 2):
         if number(system, kAudioHardwarePropertyDefaultSystemOutputDevice) != alerts { AudioObjectSetPropertyData(system, &b, 0, nil, 4, &alerts) }
     }
 default:
-    print("usage: soundctl playing BUNDLE_ID | output [NAME_OR_ID] | alerts"); exit(2)
+    print("usage: soundctl playing BUNDLE_ID | output [NAME_OR_ID] | on NAME | alerts"); exit(2)
 }
