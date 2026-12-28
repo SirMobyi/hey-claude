@@ -1,5 +1,5 @@
 """What assistant.py needs from macOS: speech, sound outputs, Spotify. windows.py offers the same functions."""
-import fcntl, os, re, shutil, subprocess, tempfile, wave
+import fcntl, json, os, re, shutil, subprocess, tempfile, wave
 from pathlib import Path
 
 import numpy as np
@@ -10,6 +10,9 @@ HIDDEN = {}                     # extra options for starting a program without a
 SPOTIFY = {"state": "return player state as text", "play": "play", "pause": "pause", "next": "next track",
            "previous": "previous track", "song": 'return name of current track & ", by " & artist of current track',
            "volume": "return sound volume"}
+# Claude Code looks through the user's skills when it starts, and one can be a link into Documents. macOS would then ask
+# for access on Hey Claude's behalf, so these are off limits to it.
+PERSONAL = ("Desktop", "Documents", "Downloads", "Movies", "Music", "Pictures", "Library/Mobile Documents", "Library/CloudStorage")
 
 
 def lock():
@@ -96,6 +99,12 @@ def wait_for_app_to_close():
 
 def find_claude():
     return shutil.which("claude")
+
+
+def without_personal_files(cmd):
+    """The same command, unable to open anything in the user's own folders."""
+    folders = " ".join(f"(subpath {json.dumps(str(Path.home() / f), ensure_ascii=False)})" for f in PERSONAL)
+    return ["/usr/bin/sandbox-exec", "-p", f"(version 1)(allow default)(deny file-read-data file-write* {folders})", *cmd]
 
 
 def kill(p):

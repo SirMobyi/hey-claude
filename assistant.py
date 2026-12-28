@@ -254,7 +254,7 @@ class Brain:
             cmd += ["--allowedTools", "WebSearch"]
         start, self.searches = time.time(), 0
         result = {"is_error": True, "result": "no usable reply"}
-        p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        p = subprocess.Popen(system.without_personal_files(cmd), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                              encoding="utf-8", errors="replace", env=self.env, cwd=self.cwd, **system.HIDDEN)
         timer = threading.Timer(ANSWER_LIMIT_S, system.kill, [p])
         timer.start()

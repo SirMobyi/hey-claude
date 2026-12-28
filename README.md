@@ -131,7 +131,8 @@ Questions count towards your plan's normal usage limits.
 
 - Wake phrase detection and speech recognition run on your computer. Sound is never saved or uploaded.
 - The text of your question goes to Claude, along with up to four recent questions and answers from the last five minutes.
-- Web search is the only tool Claude gets here. It can't read your files or run commands.
+- Web search is the only tool Claude gets here. It can't read your files or run commands. On a Mac, it's also blocked from
+  opening your personal folders, such as Documents and Downloads.
 - The latest questions and answers are kept in a log file on your computer until the next start. To read it,
   choose **Show What It Heard** in the menu.
 
@@ -142,6 +143,8 @@ Questions count towards your plan's normal usage limits.
 - Alexa controls the Echo's light ring.
 - The Echo may say "Playing from" and your computer's name before an answer. We haven't found an
   Alexa setting that turns this off.
+- After an answer, "Alexa, resume" can start whatever you last played on your computer, such as a paused video, instead of
+  Spotify. Say "Hey Claude, resume Spotify" to get your music back.
 - It understands English only.
 - "Hey Clyde" also wakes it, and other similar phrases sometimes will.
 - Speech recognition is slower on a PC. It took about two seconds per question on our Windows test machine, on top of the

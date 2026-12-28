@@ -160,6 +160,10 @@ def find_claude():
     return shutil.which("claude.exe", path=path) or shutil.which("claude.cmd", path=path)
 
 
+def without_personal_files(cmd):
+    return cmd              # Windows doesn't ask for access, and Claude gets no tool that reads files
+
+
 def kill(p):
     """Ends a program and what it started: a .cmd only starts the real one."""
     if p.poll() is None:
