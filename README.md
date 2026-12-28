@@ -102,8 +102,9 @@ Phrases that an Echo can answer to, such as "Computer", are refused because both
 
 ## Settings
 
-Edit `settings.json`, then choose Stop and Start in the menu. It is in `~/Library/Application Support/Hey Claude` on a Mac and
-`%LOCALAPPDATA%\Hey Claude` on Windows.
+Edit `settings.json`, then choose Stop and Start in the menu. The file is in `~/Library/Application Support/Hey Claude` on a
+Mac and `%LOCALAPPDATA%\Hey Claude` on Windows. If it isn't there yet, create it with only the settings you want to change,
+such as `{"city": "Pune"}`.
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -112,6 +113,7 @@ Edit `settings.json`, then choose Stop and Start in the menu. It is in `~/Librar
 | `daily_limit` | `150` | Most questions per day |
 | `speaker` | `Echo` | Start of the speaker's Bluetooth name (on Windows, any part of it) |
 | `music_on_speaker` | `true` | Mac only: moves Spotify to the speaker if it starts on the Mac |
+| `keep_mac_sounds` | `false` | Mac only: when the Echo connects, videos and other Mac sounds stay on the Mac instead of moving to the Echo |
 | `claude_model` | `haiku` | Claude model that answers |
 
 ## What it uses from your Claude plan
@@ -137,7 +139,7 @@ Questions count towards your plan's normal usage limits.
 
 - The computer has to be awake, close enough to hear you, and connected to the Echo. It listens through the computer's
   microphone, not the Echo's.
-- The Echo's light ring stays under Alexa's control.
+- Alexa controls the Echo's light ring.
 - The Echo may say "Playing from" and your computer's name before an answer. We haven't found an
   Alexa setting that turns this off.
 - It understands English only.
