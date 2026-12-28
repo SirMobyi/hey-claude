@@ -18,7 +18,7 @@ computer.
 - One of these computers:
   - a Mac with Apple silicon and macOS 14.2 or later
   - a PC with an Intel or AMD processor and Windows 10 (version 1809) or later
-- An Echo, or another Alexa speaker with Bluetooth
+- An Echo, or [another Bluetooth speaker](#use-another-bluetooth-speaker)
 - [Claude Code](https://code.claude.com/docs), signed in to your own Claude account on a plan that includes it
 - [uv](https://docs.astral.sh/uv)
 - On a Mac, Apple's command line tools (`xcode-select --install`)
@@ -99,6 +99,21 @@ Your computer speaks the new phrase in several voices and learns how speech reco
 minute. Phrases of two or three words work best. "Hey Claude" reacts fastest because it has its own detection model.
 
 Phrases that an Echo can answer to, such as "Computer", are refused because both assistants would reply.
+
+## Use another Bluetooth speaker
+
+The speaker only plays the sound, so it doesn't have to be an Echo. Connect it in your computer's Bluetooth settings, then
+put the start of its name in `settings.json` (see [Settings](#settings)):
+
+```json
+{"speaker": "JBL"}
+```
+
+If the file already has other settings, change only the `speaker` line. Choose Stop and Start in the menu afterwards.
+
+You can still ask questions, search the web and control Spotify. Without Alexa, you can't ask for a particular song or set
+an alarm. Hey Claude uses one speaker at a time and has only been tested with an Echo. A speaker that turns itself off when
+it's quiet may miss the start of an answer.
 
 ## Settings
 
