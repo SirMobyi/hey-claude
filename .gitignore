@@ -1,8 +1,6 @@
 .venv/
 models/
 __pycache__/
-tests/clips/*
-!tests/clips/.gitkeep
 usage.csv
 settings.json
 mac-output.txt

@@ -1,7 +1,7 @@
 """Full run with recorded speech in place of the microphone, played on the Echo. Uses two questions,
 one with a web search; with
 --music it tests the Spotify commands instead and must use none."""
-import os, signal, subprocess, sys, tempfile, threading, time, types, wave
+import os, signal, sys, tempfile, threading, time, types
 from pathlib import Path
 import numpy as np
 sys.path.insert(0, str(Path(__file__).parents[1]))
@@ -15,10 +15,7 @@ def wrap(owner, name, label):
         log(label, "start"); r = f(*a, **k); log(label, "done", "->", str(r)[:150]); return r
     setattr(owner, name, g)
 for o, n, l in ((A.Music, "pause", "pause music"), (A.Brain, "ask", "claude"), (A, "speak", "echo speaks"), (A.Music, "resume", "resume music"), (A, "run_music_command", "music command")): wrap(o, n, l)
-def clip(text):
-    p = tempfile.mktemp(suffix=".wav"); subprocess.run(["say", "-v", "Aman", "-o", p, "--data-format=LEI16@16000", text], check=True)
-    with wave.open(p) as w: a = np.frombuffer(w.readframes(w.getnframes()), np.int16)
-    Path(p).unlink(); return a
+def clip(text): return A.system.record(text, A.system.voices()[0])
 P = A.SETTINGS["wake_phrase"]
 CLIPS = {2: (f"{P}, what is the capital of Japan?",), 22: (P, "What is the weather there right now?")}
 if "--music" in sys.argv:
@@ -45,4 +42,4 @@ class Mic:
 sys.modules["sounddevice"] = types.SimpleNamespace(InputStream=Mic)
 try: A.main()
 except KeyboardInterrupt: pass
-print("usage log:"); print(A.USAGE_LOG.read_text() if A.USAGE_LOG.exists() else "no questions sent to Claude"); print("Mac output at end:", A.soundctl("output")[:7], "| spotify at end:", A.spotify("return player state as text"))
+print("usage log:"); print(A.USAGE_LOG.read_text() if A.USAGE_LOG.exists() else "no questions sent to Claude"); print("Mac output at end:", A.soundctl("output")[:7], "| spotify at end:", A.spotify("state"))

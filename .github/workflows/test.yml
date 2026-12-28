@@ -1,0 +1,65 @@
+name: test
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults: { run: { shell: powershell } }      # Windows PowerShell 5.1, the one every PC has
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with: { enable-cache: false }
+      - name: Get Claude Code, not signed in
+        run: npm install -g @anthropic-ai/claude-code
+      - name: Install Hey Claude with a custom wake phrase
+        run: .\install.ps1 -Wake "Hey Nova" -City Pune -NoOpen
+      - name: Copy the tests next to it
+        run: Copy-Item -Recurse tests "$env:LOCALAPPDATA\Hey Claude\"
+      - name: Commands, music and Claude
+        if: always()
+        working-directory: ${{ github.workspace }}
+        run: |
+          cd "$env:LOCALAPPDATA\Hey Claude"; $bad = 0; $env:PYTHONUTF8 = 1
+          foreach ($t in 'commands', 'music', 'claude', 'windows') { "== $t"; .\.venv\Scripts\python.exe tests\test_$t.py; $bad += $LASTEXITCODE }
+          exit $bad
+      - name: The wake phrase, in Windows voices
+        if: always()
+        run: |
+          cd "$env:LOCALAPPDATA\Hey Claude"; $env:PYTHONUTF8 = 1
+          "== $((Get-Content settings.json -Raw))"
+          .\.venv\Scripts\python.exe tests\test_wake.py David Zira; $bad = $LASTEXITCODE
+          .\.venv\Scripts\python.exe assistant.py --set-wake "Hey Claude"
+          .\.venv\Scripts\python.exe tests\test_wake.py David Zira; $bad += $LASTEXITCODE
+          .\.venv\Scripts\python.exe tests\test_wake.py --music David Zira; $bad += $LASTEXITCODE
+          exit $bad
+      - name: Tray app, update and uninstall
+        if: always()
+        run: |
+          .\install.ps1
+          Start-Sleep 20
+          $engine = "$env:LOCALAPPDATA\Hey Claude"
+          Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*Hey Claude*" -and $_.Name -like 'python*' } | ForEach-Object { $_.CommandLine }
+          "== log"; Get-Content "$engine\Hey Claude.log"
+          "== settings kept"; Get-Content "$engine\settings.json"
+          Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' | Select-Object 'Hey Claude'
+          .\install.ps1 -Uninstall
+          if (Test-Path $engine) { 'left behind'; exit 1 }
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with: { enable-cache: false }
+      - run: npm install -g @anthropic-ai/claude-code
+      - run: ./install.sh --no-open --wake "Hey Nova" --city Pune
+      - name: Tests
+        run: |
+          cp -R tests "$HOME/Library/Application Support/Hey Claude/"; cd "$HOME/Library/Application Support/Hey Claude"
+          for t in commands music claude; do echo "== $t"; .venv/bin/python tests/test_$t.py || exit 1; done
+          .venv/bin/python tests/test_wake.py Samantha Daniel
+      - run: ./install.sh --uninstall

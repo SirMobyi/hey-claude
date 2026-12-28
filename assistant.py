@@ -1,13 +1,19 @@
-"""Hey Claude: the Mac listens, Claude answers, the Echo speaks.
+"""Hey Claude: the computer listens, Claude answers, the Echo speaks.
 
 The Hey Claude menu bar app runs this with --app. To run it by hand: .venv/bin/python assistant.py, Ctrl-C stops it.
-Audio is processed on this Mac; only the text of a question goes to Claude.
+Audio is processed on this computer; only the text of a question goes to Claude.
+mac.py and windows.py hold what differs between the two systems.
 """
-import argparse, collections, csv, datetime, difflib, fcntl, json, os, queue, re, signal, subprocess, sys
-import tempfile, threading, time, wave
+import argparse, collections, csv, datetime, difflib, json, os, queue, re, signal, subprocess, sys
+import _thread, tempfile, threading, time
 from pathlib import Path
 
 import numpy as np
+
+if sys.platform == "win32":
+    import windows as system
+else:
+    import mac as system
 
 HERE = Path(__file__).resolve().parent
 SETTINGS_FILE = HERE / "settings.json"
@@ -18,14 +24,14 @@ DEFAULTS = {
     "city": "",                     # for "what's the weather"; empty means Claude asks which city
     "web_search": True,
     "daily_limit": 150,             # questions per day, protects the Claude plan
-    "music_on_speaker": True,       # "resume" plays through the speaker even if Spotify has jumped to the Mac
+    "music_on_speaker": True,       # Mac only: "resume" uses the speaker even if Spotify has jumped to the Mac
     "claude_model": "haiku",        # the fastest and lightest on plan limits
 }
 
 
 def load_settings():
     try:
-        saved = json.loads(SETTINGS_FILE.read_text())
+        saved = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
     except FileNotFoundError:
         saved = {}
     except ValueError as e:
@@ -35,7 +41,7 @@ def load_settings():
 
 
 def save_settings(**changes):
-    SETTINGS_FILE.write_text(json.dumps({**load_settings(), **changes}, indent=2, ensure_ascii=False) + "\n")
+    SETTINGS_FILE.write_text(json.dumps({**load_settings(), **changes}, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 SETTINGS = load_settings()
@@ -43,6 +49,7 @@ ECHO_NAME, HOME_CITY, WEB_SEARCH = SETTINGS["speaker"], SETTINGS["city"], SETTIN
 DAILY_LIMIT, CLAUDE_MODEL = SETTINGS["daily_limit"], SETTINGS["claude_model"]
 WHISPER_MODEL = "small.en"
 WAKE_THRESHOLD = 0.5
+ANSWER_LIMIT_S = 45           # gives up on Claude after this
 QUESTION_WAIT_S = 6           # after the wake phrase on its own
 MEMORY_TURNS, MEMORY_S = 4, 300
 USAGE_LOG = HERE / "usage.csv"
@@ -181,7 +188,7 @@ def questions_today():
     if not USAGE_LOG.exists():
         return 0
     today = datetime.date.today().isoformat()
-    with USAGE_LOG.open() as f:
+    with USAGE_LOG.open(encoding="utf-8") as f:
         return sum(r["time"].startswith(today) for r in csv.DictReader(f))
 
 
@@ -203,7 +210,7 @@ def log_usage(result, seconds):
            "tokens_in": sum(u.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")),
            "tokens_out": u.get("output_tokens") or 0, "seconds": round(seconds, 1), "ok": not result.get("is_error", True)}
     new = not USAGE_LOG.exists()
-    with USAGE_LOG.open("a", newline="") as f:
+    with USAGE_LOG.open("a", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, row)
         if new:
             w.writeheader()
@@ -217,9 +224,12 @@ class Brain:
         self.on_search = lambda: None       # called when a question turns out to need a web search
         # Use the Claude Code sign-in, never an API key that happens to be set
         self.env = {k: v for k, v in os.environ.items()
-                    if not k.startswith(("ANTHROPIC_", "CLAUDE_CODE_", "CLAUDECODE"))}
+                    if not k.startswith(("ANTHROPIC_", "CLAUDE_CODE_", "CLAUDECODE"))
+                    or k in ("CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_GIT_BASH_PATH")}     # a sign-in, and a Windows path
         self.env["MAX_THINKING_TOKENS"] = "0"
-        self.cwd = tempfile.mkdtemp(prefix="hey-claude-")   # an empty folder: no project files get read
+        self.cwd = tempfile.mkdtemp(prefix="hey-claude-")   # its own folder: no project files get read
+        self.prompt_file, self.mcp_file = Path(self.cwd) / "prompt.txt", Path(self.cwd) / "mcp.json"
+        self.mcp_file.write_text('{"mcpServers":{}}')
 
     def ask(self, question):
         if questions_today() >= DAILY_LIMIT:
@@ -228,22 +238,24 @@ class Brain:
             self.turns.clear()
         past = "".join(f"User: {q}\nYou: {a}\n" for q, a in self.turns)
         prompt = (f"Conversation so far:\n{past}\nUser now says: " if past else "") + question
-        system = SYSTEM_PROMPT + (SEARCH_PROMPT if WEB_SEARCH else NO_SEARCH_PROMPT)
-        system += f" It is {time.strftime('%A %d %B %Y, %H:%M %Z')}. "
-        system += f"The user is in {HOME_CITY}." if HOME_CITY else "If the answer depends on a place and none is given, ask which city."
-        cmd = ["claude", "-p", "--model", CLAUDE_MODEL, "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
-               "--setting-sources", "", "--no-session-persistence", "--system-prompt", system,
+        role = SYSTEM_PROMPT + (SEARCH_PROMPT if WEB_SEARCH else NO_SEARCH_PROMPT)
+        role += f" It is {time.strftime('%A %d %B %Y, %H:%M %Z')}. "
+        role += f"The user is in {HOME_CITY}." if HOME_CITY else "If the answer depends on a place and none is given, ask which city."
+        # Long text goes through files and stdin: on Windows "claude" can be a script that garbles quotes in arguments
+        self.prompt_file.write_text(role, encoding="utf-8")
+        claude = system.find_claude()
+        if not claude:
+            return f"I can't find Claude Code on this {system.COMPUTER}."
+        cmd = [claude, "-p", "--model", CLAUDE_MODEL, "--strict-mcp-config", "--mcp-config", str(self.mcp_file),
+               "--setting-sources", "", "--no-session-persistence", "--system-prompt-file", str(self.prompt_file),
                "--output-format", "stream-json", "--verbose", "--tools", "WebSearch" if WEB_SEARCH else ""]
-        if WEB_SEARCH:      # the only tool it gets: it can't read files or run anything on this Mac
+        if WEB_SEARCH:      # the only tool it gets: it can't read files or run anything here
             cmd += ["--allowedTools", "WebSearch"]
         start, self.searches = time.time(), 0
         result = {"is_error": True, "result": "no usable reply"}
-        try:
-            p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                 text=True, env=self.env, cwd=self.cwd)
-        except FileNotFoundError:
-            return "I can't find Claude Code on this Mac."
-        timer = threading.Timer(45, p.kill)
+        p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                             encoding="utf-8", errors="replace", env=self.env, cwd=self.cwd, **system.HIDDEN)
+        timer = threading.Timer(ANSWER_LIMIT_S, system.kill, [p])
         timer.start()
         try:
             p.stdin.write(prompt); p.stdin.close()
@@ -264,11 +276,16 @@ class Brain:
         except BrokenPipeError:
             pass
         finally:
-            timer.cancel(); p.kill(); p.wait()
+            timer.cancel(); system.kill(p); p.wait()
         self.result, self.usage = result, log_usage(result, time.time() - start)
         if result.get("is_error"):
-            print("  Claude error:", str(result.get("result"))[:300])
-            return "Sorry, I couldn't get an answer from Claude. The details are on your Mac."
+            reason = str(result.get("result"))
+            print("  Claude error:", reason[:300])
+            if re.search(r"not logged in|/login|oauth|authenticat", reason, re.I):
+                return f"Claude Code isn't signed in on this {system.COMPUTER}. Open a terminal, type claude, and sign in."
+            if re.search(r"\blimit\b", reason, re.I):
+                return "Your Claude plan has reached its usage limit. Try again later."
+            return f"Sorry, I couldn't get an answer from Claude. The details are on your {system.COMPUTER}."
         answer = for_speech(result.get("result") or "") or "Sorry, I didn't get an answer to that."
         self.turns.append((question, answer)); self.last = time.time()
         return answer
@@ -276,25 +293,11 @@ class Brain:
 
 # --- Sound and Spotify ----------------------------------------------------------------------
 
-def spotify(command):
-    script = f'if application "Spotify" is running then\ntell application "Spotify" to {command}\nend if'
-    try:
-        return subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=5).stdout.strip()
-    except subprocess.TimeoutExpired:
-        return ""
+spotify, soundctl = system.spotify, system.soundctl
 
 
 def spotify_playing():
-    return spotify("return player state as text") == "playing"
-
-
-def soundctl(*args):
-    """Runs the helper built from app/soundctl.swift. Empty if it isn't there."""
-    try:
-        p = subprocess.run([str(HERE / "soundctl"), *args], capture_output=True, text=True, timeout=5)
-        return p.stdout.strip() if p.returncode == 0 else ""
-    except (OSError, subprocess.TimeoutExpired):
-        return ""
+    return spotify("state") == "playing"
 
 
 class Music:
@@ -406,8 +409,8 @@ def music_command(text):
 
 def run_music_command(name, number, music):
     """Does it without speaking, except to answer or explain. music.was_playing says whether to play afterwards."""
-    if not spotify("return player state as text"):
-        speak("Spotify isn't open on your Mac.")
+    if not spotify("state"):
+        speak(f"Spotify isn't open on your {system.COMPUTER}.")
         music.was_playing = False
     elif name == "play":
         music.was_playing = False
@@ -417,26 +420,21 @@ def run_music_command(name, number, music):
         music.was_playing = False
         music.give_back()
     elif name == "next":
-        spotify("next track")
+        spotify("next")
         music.was_playing = True
-    elif name == "previous":        # Spotify only goes back a song from the start of the current one
-        spotify("set player position to 0"); spotify("previous track")
+    elif name == "previous":
+        spotify("previous")
         music.was_playing = True
     elif name == "what":
-        speak(spotify('return name of current track & ", by " & artist of current track') or "I can't tell what's playing.")
+        speak(spotify("song") or "I can't tell what's playing.")
     else:
         if name != "volume":
-            number = int(spotify("return sound volume") or 50) + (15 if name == "louder" else -15)
-        spotify(f"set sound volume to {max(0, min(100, number))}")
+            number = int(spotify("volume") or 50) + (15 if name == "louder" else -15)
+        spotify("volume", max(0, min(100, number)))
 
 
 def echo_id():
-    out = subprocess.run(["say", "-a", "?"], capture_output=True, text=True)
-    for line in (out.stdout + out.stderr).splitlines():
-        number, _, name = line.strip().partition(" ")
-        if name.strip().startswith(ECHO_NAME):
-            return number
-    return None
+    return system.speaker(ECHO_NAME)
 
 
 CUE = None      # a short phrase still being spoken
@@ -449,28 +447,16 @@ def speak(text, wait=True):
         CUE = None
     device = echo_id()
     if not device:
-        print("  Speaker not connected, using the Mac's sound output")
-    p = subprocess.Popen(["say"] + (["-a", device] if device else []), stdin=subprocess.PIPE, text=True)
-    p.stdin.write(text); p.stdin.close()
+        print(f"  Speaker not connected, using the {system.COMPUTER}'s sound output")
+    p = system.say(text, device)
     if wait:
         p.wait()
     else:
         CUE = p
 
 
-def chime(name="Tink"):
-    subprocess.Popen(["afplay", f"/System/Library/Sounds/{name}.aiff"])   # on the Mac, so it never cuts off the speaker
-
-
-def warn_if_alerts_go_to_echo():
-    out = subprocess.run(["system_profiler", "SPAudioDataType"], capture_output=True, text=True).stdout
-    device = ""
-    for line in out.splitlines():
-        if re.match(r"^ {8}\S.*:$", line):
-            device = line.strip()
-        if "Default System Output Device: Yes" in line and device.startswith(ECHO_NAME):
-            print("! Mac alert sounds go to the Echo and will stop your music.\n"
-                  "  Fix: System Settings > Sound > Play sound effects through: choose your Mac's speakers")
+def chime(name="awake"):
+    system.chime(name)
 
 
 # --- Main loop ------------------------------------------------------------------------------
@@ -486,7 +472,7 @@ def main():
         speak("Searching.", wait=False)
 
     brain.on_search = searching
-    warn_if_alerts_go_to_echo()
+    system.warn_about_alerts(ECHO_NAME)
     print("Speaker:", "connected" if echo_id() else "not connected")
     awake, deadline, peak, started = False, 0, 0, time.time()
 
@@ -513,7 +499,7 @@ def main():
                 if peak == 0 and started:
                     peak = int(np.abs(frame).max())
                     if peak == 0 and time.time() - started > 15:
-                        print("! The microphone is silent. Allow it in System Settings > Privacy & Security > Microphone.")
+                        print("! The microphone is silent. Allow it in your system settings, under Privacy, Microphone.")
                         started = 0
                 if not awake:
                     music.tick()
@@ -533,7 +519,7 @@ def main():
                         continue
                     print("You:", question)
                     command = music_command(question)
-                    if command:         # handled on this Mac, nothing goes to Claude
+                    if command:         # handled on this computer, nothing goes to Claude
                         print("Spotify:", command[0], command[1] if command[1] is not None else "")
                         run_music_command(*command, music)
                         done()
@@ -545,7 +531,7 @@ def main():
                     speak(answer)
                     done()
                 elif ears.expecting and not ears.frames and time.time() > deadline:
-                    chime("Pop")
+                    chime("nothing heard")
                     done()
     except KeyboardInterrupt:       # stopped halfway through an answer: give the music back
         if music.was_playing:
@@ -556,7 +542,7 @@ def main():
 
 
 def set_wake_phrase(phrase):
-    """Checks a phrase, learns how speech recognition spells it from this Mac's voices, and saves it."""
+    """Checks a phrase, learns how speech recognition spells it from this computer's voices, and saves it."""
     phrase = " ".join(phrase.split())
     words = wake_words(phrase)
     letters = "".join(words)
@@ -572,16 +558,10 @@ def set_wake_phrase(phrase):
     print(f'Learning "{phrase}"...', flush=True)
     SETTINGS["wake_phrase"] = phrase
     ears, heard = Ears(), []
-    installed = subprocess.run(["say", "-v", "?"], capture_output=True, text=True).stdout
-    voices = [v for v in ("Samantha", "Daniel", "Karen", "Moira", "Rishi", "Aman", "Tessa") if re.search(rf"^{v}\b", installed, re.M)]
-    with tempfile.TemporaryDirectory() as d:
-        for v in voices:
-            for tail in (".", ", what time is it?"):
-                f = Path(d) / "clip.wav"
-                subprocess.run(["say", "-v", v, "-o", str(f), "--data-format=LEI16@16000", phrase + tail], check=True)
-                with wave.open(str(f)) as w:
-                    clip = np.frombuffer(w.readframes(w.getnframes()), np.int16)
-                heard.append(ears.transcribe(np.concatenate([np.zeros(8000, np.int16), clip, np.zeros(8000, np.int16)])))
+    for voice in system.voices():
+        for tail in (".", ", what time is it?"):
+            clip = system.record(phrase + tail, voice)
+            heard.append(ears.transcribe(np.concatenate([np.zeros(8000, np.int16), clip, np.zeros(8000, np.int16)])))
     exact, spellings = wake_pattern(phrase), []
     for text in heard:
         said = wake_words(re.split(r"\bwhat time\b", text, flags=re.I)[0])
@@ -594,15 +574,13 @@ def set_wake_phrase(phrase):
     if heard and hits < len(heard) / 2:
         sys.exit(f'! "{phrase}" was only recognised {hits} times out of {len(heard)}, so it was not saved. Try something more distinct.')
     save_settings(wake_phrase=phrase, wake_spellings=spellings)
-    print(f'Wake phrase set to "{phrase}". Recognised {hits} times out of {len(heard)} in a test with this Mac\'s voices.')
+    print(f'Wake phrase set to "{phrase}". Recognised {hits} times out of {len(heard)} in a test with this {system.COMPUTER}\'s voices.')
 
 
 def only_copy():
     """Two assistants would both answer, so the second one stops."""
-    f = open(Path.home() / "Library/Caches/hey-claude.lock", "w")
-    try:
-        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+    f = system.lock()
+    if not f:
         print("! Hey Claude is already running.")
         sys.exit(4)
     return f
@@ -610,10 +588,14 @@ def only_copy():
 
 def stop_with_the_app():
     os.read(0, 1)                   # returns only when the menu bar app is gone
-    os.kill(os.getpid(), signal.SIGTERM)
+    if sys.platform == "win32":     # there, SIGTERM would end it on the spot, without giving the music back
+        _thread.interrupt_main()
+    else:
+        os.kill(os.getpid(), signal.SIGTERM)
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
     ap = argparse.ArgumentParser()
     ap.add_argument("--ask", help="ask one question as text and speak the answer")
     ap.add_argument("--set-wake", metavar="PHRASE", help='change the wake phrase, for example "Hey Nova"')

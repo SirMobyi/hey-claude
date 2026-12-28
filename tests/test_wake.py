@@ -1,9 +1,10 @@
-"""Wake phrase check with macOS voices saved to files (silent). Usage: test_wake.py [--music] VOICE..."""
-import subprocess, sys, time, wave
+"""Wake phrase check with the voices that come with the computer (silent). Usage: test_wake.py [--music] VOICE...
+Any part of a voice's name will do: Samantha or Daniel on a Mac, David or Zira on Windows."""
+import sys, time
 from pathlib import Path
 import numpy as np
 sys.path.insert(0, str(Path(__file__).parents[1]))
-from assistant import Ears, FRAME, SETTINGS, split_wake
+from assistant import Ears, FRAME, SETTINGS, split_wake, system
 P = SETTINGS["wake_phrase"]
 YES = [P, f"{P}, what is the capital of Japan?", f"{P}, suggest a good movie for tonight.",
        f"I was thinking we could make some pasta for dinner tonight. {P}, how long does it take?"]
@@ -12,10 +13,7 @@ NO = ["The cloud is going to rain today.", "Hey Clara, are you coming over?", "A
       "Hey, nobody told me about that.", "See you on Friday then."] + ([] if P == "Hey Claude" else ["Hey Claude, tell me a joke."])
 rng = np.random.default_rng(0)
 def clip(voice, text):
-    p = Path(__file__).parent / "clips" / f"{voice}-{abs(hash(text)) % 10**8}.wav"
-    subprocess.run(["say", "-v", voice, "-o", str(p), "--data-format=LEI16@16000", text], check=True)
-    with wave.open(str(p)) as w: a = np.frombuffer(w.readframes(w.getnframes()), np.int16)
-    p.unlink()
+    a = system.record(text, voice)
     a = np.concatenate([np.zeros(16000, np.int16), a, np.zeros(24000, np.int16)]).astype(np.int32)
     n = np.arange(len(a)) / 16000                       # quiet-room hiss, or a chord with a beat over it
     bg = rng.normal(0, 15, len(a)) if not NOISY else (
@@ -23,6 +21,7 @@ def clip(voice, text):
     return np.clip(a + bg, -32768, 32767).astype(np.int16)
 NOISY = "--music" in sys.argv
 ears = Ears(threads=2)
+failed = 0
 for voice in [v for v in sys.argv[1:] if v != "--music"]:
     for want, texts in ((True, YES), (False, NO)):
         for text in texts:
@@ -31,4 +30,7 @@ for voice in [v for v in sys.argv[1:] if v != "--music"]:
                 t = time.time(); e = ears.feed(a[i:i + FRAME]); slow = max(slow, time.time() - t)
                 fired = fired or bool(e)
                 if isinstance(e, tuple): woke, got = split_wake(ears.transcribe(e[0]))
+            failed += woke != want
             print(f"{'PASS' if woke == want else 'FAIL'} {voice:9} {'wake' if want else 'quiet':5} by={ears.heard_by if fired else '-'} slowest={slow:.1f}s | {text} -> {got!r}")
+print(f"{failed} failed")
+sys.exit(failed > 1)     # speech recognition may miss one

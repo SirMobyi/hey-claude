@@ -86,7 +86,7 @@ SHARED=$(echo "$ENGINE"/.venv/lib/python3.12/site-packages/openwakeword/resource
 fetch $SPEECH_FILES/melspectrogram.onnx "$SHARED/models/melspectrogram.onnx" ba2b0e0f8b7b875369a2c89cb13360ff53bac436f2895cced9f479fa65eb176f
 fetch $SPEECH_FILES/embedding_model.onnx "$SHARED/models/embedding_model.onnx" 70d164290c1d095d1d4ee149bc5e00543250a7316b59f31d056cff7bd3075c1f
 fetch $SPEECH_FILES/silero_vad.onnx "$SHARED/models/silero_vad.onnx" a35ebf52fd3ce5f1469b2a36158dba761bc47b973ea3382b3186ca15b1f5af28
-cp assistant.py "$BUILD/soundctl" "$ENGINE/"
+cp assistant.py mac.py "$BUILD/soundctl" "$ENGINE/"
 cd "$ENGINE"
 print "    speech recognition, the largest part"
 .venv/bin/python assistant.py --download 2>&1 | grep -E '^!|Error' && fail "the speech recognition model couldn't be downloaded. Run this again to carry on."
