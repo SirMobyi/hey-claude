@@ -25,6 +25,7 @@ DEFAULTS = {
     "web_search": True,
     "daily_limit": 150,             # questions per day, protects the Claude plan
     "music_on_speaker": True,       # Mac only: "resume" uses the speaker even if Spotify has jumped to the Mac
+    "keep_mac_sounds": False,       # Mac only: when the speaker connects, other sounds stay on the Mac
     "claude_model": "haiku",        # the fastest and lightest on plan limits
 }
 
@@ -313,6 +314,9 @@ class Music:
         self.was_playing = self.on_mac = False
         self.check_at = 0
         self.quiet = 0
+        self.look_at = 0            # keep_mac_sounds: when to look next,
+        self.connected_until = None # how long the speaker counts as just connected, None while it is away
+        self.mac_output = ""        # and what the Mac used before
 
     def switched(self):
         return self.OUTPUT_FILE.exists()
@@ -376,6 +380,37 @@ class Music:
             self.check_at = time.time() + 10 if self.switched() else 0      # one try: never pause again and again
         elif not here and self.switched():      # the speaker is playing it by itself after all
             self.give_back(); self.check_at = 0
+
+    def keep_mac_sounds(self):
+        """Called all the time from the main loop. macOS moves all its sound to a speaker that connects: moves it back.
+
+        Only acts just after connecting, so choosing the speaker by hand later still works."""
+        now = time.time()
+        if not SETTINGS["keep_mac_sounds"] or now < self.look_at:
+            return
+        if now - self.look_at > 120:            # the Mac slept, so it may have connected again
+            self.connected_until = None
+        self.look_at = now + 3
+        where, _, output = soundctl("speaker", ECHO_NAME).partition(" ")
+        if where in ("gone", "connected"):
+            self.mac_output = output
+        if where in ("gone", ""):
+            self.connected_until = None
+            return
+        if self.connected_until is None:
+            self.connected_until = now + 20
+        if where != "output" or self.switched() or now > self.connected_until:
+            return
+        if SETTINGS["music_on_speaker"] and spotify_playing() and soundctl("playing", "com.spotify.client") == "1":
+            self.OUTPUT_FILE.write_text(f"{self.mac_output or soundctl('builtin')}\n{output}")   # moved back when the music stops
+            self.check_at = now
+            return
+        for before in (self.mac_output, soundctl("builtin")):       # the first may be gone, such as headphones
+            if before:
+                soundctl("output", before)
+                if soundctl("on", ECHO_NAME) == "0":
+                    print("Mac sounds stay on the Mac.")
+                    return
 
     def close(self):
         if self.switched() and not spotify_playing():
@@ -503,6 +538,7 @@ def main():
                         started = 0
                 if not awake:
                     music.tick()
+                    music.keep_mac_sounds()
                 event = ears.feed(frame)
                 if event and not awake:     # a short "Hey Claude" can arrive as a whole utterance at once
                     awake = True

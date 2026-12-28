@@ -3,6 +3,9 @@
 //   soundctl output              prints the ID of the Mac's current sound output
 //   soundctl output NAME_OR_ID   switches the Mac's sound output (an ID, or the start of a name), but not its alerts
 //   soundctl on NAME             prints 1 if the Mac's sound already goes to the output whose name starts with NAME
+//   soundctl speaker NAME        prints "gone", "connected" or "output" (connected, and the Mac's sound goes there), then
+//                                the ID of the Mac's current sound output
+//   soundctl builtin             prints the ID of the Mac's own speakers
 //   soundctl alerts              prints the ID of the output that alert sounds use
 import CoreAudio
 import Foundation
@@ -42,6 +45,16 @@ case ("output", 1):
     print(text(number(system, kAudioHardwarePropertyDefaultOutputDevice), kAudioDevicePropertyDeviceUID))
 case ("on", 2):
     print(text(number(system, kAudioHardwarePropertyDefaultOutputDevice), kAudioObjectPropertyName).hasPrefix(args.last!) ? 1 : 0)
+case ("speaker", 2):
+    let current = number(system, kAudioHardwarePropertyDefaultOutputDevice)
+    let isSpeaker = { (d: AudioObjectID) in hasOutput(d) && text(d, kAudioObjectPropertyName).hasPrefix(args.last!) }
+    let found = isSpeaker(current) ? "output" : list(kAudioHardwarePropertyDevices).contains(where: isSpeaker) ? "connected" : "gone"
+    print(found, text(current, kAudioDevicePropertyDeviceUID))
+case ("builtin", 1):
+    guard let id = list(kAudioHardwarePropertyDevices).first(where: {
+        hasOutput($0) && number($0, kAudioDevicePropertyTransportType) == kAudioDeviceTransportTypeBuiltIn
+    }) else { exit(1) }
+    print(text(id, kAudioDevicePropertyDeviceUID))
 case ("alerts", 1):
     print(text(number(system, kAudioHardwarePropertyDefaultSystemOutputDevice), kAudioDevicePropertyDeviceUID))
 case ("output", 2):
@@ -59,5 +72,5 @@ case ("output", 2):
         if number(system, kAudioHardwarePropertyDefaultSystemOutputDevice) != alerts { AudioObjectSetPropertyData(system, &b, 0, nil, 4, &alerts) }
     }
 default:
-    print("usage: soundctl playing BUNDLE_ID | output [NAME_OR_ID] | on NAME | alerts"); exit(2)
+    print("usage: soundctl playing BUNDLE_ID | output [NAME_OR_ID] | on NAME | speaker NAME | builtin | alerts"); exit(2)
 }
